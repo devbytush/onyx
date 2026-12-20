@@ -1,0 +1,57 @@
+# ACR-TD3 (Action-Constrained / Smooth-Control TD3) configuration for Onyx.
+
+env:
+  lidar_sectors: 36          # 720 samples -> 36 min-range sectors (10 deg each)
+  lidar_min_range: 0.10      # matches gazebo.xacro lidar range.min
+  lidar_max_range: 12.0      # matches gazebo.xacro lidar range.max
+  lidar_self_filter_range: 0.45 # ignore self-hits on rover body/mounts (~0.22-0.41m)
+  max_goal_dist: 30.0        # arena diagonal ~33.9 m
+  step_dt: 0.10              # 10 Hz control loop (matches LiDAR update_rate)
+  max_steps_per_episode: 300
+  reset_timeout_sec: 30.0
+  use_lidar_collision: false # use real Gazebo /arena/contact collisions
+  lidar_collision_dist: 0.30 # only used if use_lidar_collision: true
+
+action:
+  v_min: -0.10               # m/s
+  v_max: 0.80                # m/s
+  w_min: -1.00               # rad/s
+  w_max: 1.00                # rad/s
+  max_dv: 0.12               # max |Δv| per 0.1 s step (~1.2 m/s^2)
+  max_dw: 0.25               # max |Δw| per 0.1 s step (~2.5 rad/s^2)
+  ema_alpha: 0.70            # 1.0 = no EMA smoothing, lower = smoother
+
+reward:
+  progress_scale: 12.0
+  heading_scale: 0.10
+  step_penalty: -0.05
+  smooth_dv_penalty: 0.25
+  smooth_dw_penalty: 0.25
+  safety_margin: 0.90        # meters from front-mounted LiDAR
+  proximity_penalty: 1.0
+  goal_bonus: 100.0
+  collision_penalty: -100.0
+
+algo:
+  hidden_dim: 256
+  actor_lr: 0.0003
+  critic_lr: 0.0003
+  gamma: 0.99
+  tau: 0.005
+  batch_size: 256
+  policy_noise: 0.15
+  noise_clip: 0.35
+  policy_delay: 2
+  exploration_noise: 0.15
+  exploration_noise_min: 0.05 # linearly decayed for smoother late-stage control
+  max_grad_norm: 1.0          # prevents Q-value / actor gradient spikes
+  smooth_coef: 0.25           # λ_smooth * ||a_t - a_{t-1}||^2 in actor loss
+  rate_violation_coef: 0.10  # soft penalty for exceeding max_delta before clipping
+
+train:
+  episodes: 500
+  start_steps: 400           # random constrained warmup steps (~40s at 10 Hz) before learning
+  replay_buffer_size: 200000
+  save_every_episodes: 0     # 0 = keep only best.pt & latest.pt (set e.g. 100 for snapshots)
+  output_dir: checkpoints/acr_td3
+  seed: 42

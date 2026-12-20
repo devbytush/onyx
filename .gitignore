@@ -26,6 +26,10 @@ frames_*
 *~
 .DS_Store
 
+# RL training checkpoints & logs
+checkpoints/
+*.pt
+
 # Tool artifacts
 .antigravitycli
 digest*.txt

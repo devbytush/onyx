@@ -249,10 +249,11 @@ class OnyxArenaEnv(Node):
                 return obs, info
             except (RuntimeError, TimeoutError) as exc:
                 last_err = exc
+                wait_sec = 6.0 if 'already in progress' in str(exc).lower() else 2.0
                 self.get_logger().warning(
-                    f'Reset attempt {attempt}/{max_retries} failed ({exc}); retrying...'
+                    f'Reset attempt {attempt}/{max_retries} failed ({exc}); retrying in {wait_sec:.0f}s...'
                 )
-                time.sleep(2.0)
+                time.sleep(wait_sec)
 
         raise RuntimeError(f'All {max_retries} /arena/reset attempts failed: {last_err}')
 

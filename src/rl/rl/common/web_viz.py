@@ -613,14 +613,14 @@ class WebVizNode(Node):
         rx, ry, yaw = float(robot['x']), float(robot['y']), float(robot['yaw'])
 
         ranges = np.asarray(msg.ranges, dtype=np.float32)
-        valid = ranges[np.isfinite(ranges) & (ranges >= 0.45) & (ranges < msg.range_max)]
+        valid = ranges[np.isfinite(ranges) & (ranges >= 0.55) & (ranges < msg.range_max)]
         min_scan = float(valid.min()) if valid.size else float(msg.range_max)
 
         step = max(1, len(ranges) // 100)
         pts = []
         for i in range(0, len(ranges), step):
             r = float(ranges[i])
-            if not math.isfinite(r) or r < 0.45 or r >= msg.range_max * 0.99:
+            if not math.isfinite(r) or r < 0.55 or r >= msg.range_max * 0.99:
                 continue
             angle = yaw + msg.angle_min + i * msg.angle_increment
             pts.append([round(rx + r * math.cos(angle), 2), round(ry + r * math.sin(angle), 2)])

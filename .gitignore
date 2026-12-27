@@ -30,6 +30,9 @@ frames_*
 checkpoints/
 *.pt
 
+# Local session context notes
+context.md
+
 # Tool artifacts
 .antigravitycli
 digest*.txt

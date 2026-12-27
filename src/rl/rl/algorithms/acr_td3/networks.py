@@ -4,6 +4,13 @@ import torch
 import torch.nn as nn
 
 
+def _init_weights(layer: nn.Module, gain: float = 1.0) -> None:
+    if isinstance(layer, nn.Linear):
+        nn.init.orthogonal_(layer.weight, gain=gain)
+        if layer.bias is not None:
+            nn.init.zeros_(layer.bias)
+
+
 class Actor(nn.Module):
     """Deterministic policy network outputting normalized actions in [-1, 1]."""
 
@@ -19,6 +26,10 @@ class Actor(nn.Module):
             nn.Linear(hidden_dim, action_dim),
             nn.Tanh(),
         )
+        for m in self.net[:-2]:
+            _init_weights(m, gain=nn.init.calculate_gain('relu'))
+        # Small final layer init keeps initial commands gentle and centered.
+        _init_weights(self.net[-2], gain=0.01)
 
     def forward(self, state: torch.Tensor) -> torch.Tensor:
         return self.net(state)
@@ -45,6 +56,10 @@ class TwinCritic(nn.Module):
             nn.ReLU(),
             nn.Linear(hidden_dim, 1),
         )
+        for net in (self.q1, self.q2):
+            for m in net[:-1]:
+                _init_weights(m, gain=nn.init.calculate_gain('relu'))
+            _init_weights(net[-1], gain=1.0)
 
     def forward(self, state: torch.Tensor, action: torch.Tensor):
         sa = torch.cat([state, action], dim=-1)

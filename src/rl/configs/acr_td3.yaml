@@ -1,14 +1,15 @@
-# ACR-TD3 (Action-Constrained / Smooth-Control TD3) configuration for Onyx.
+# Tuned ACR-TD3 (Action-Constrained / Smooth-Control TD3) configuration for Onyx.
+# Keep env/action/reward consistent across algorithms for fair benchmarking.
 
 env:
   lidar_sectors: 36          # 720 samples -> 36 min-range sectors (10 deg each)
   lidar_min_range: 0.10      # matches gazebo.xacro lidar range.min
   lidar_max_range: 12.0      # matches gazebo.xacro lidar range.max
-  lidar_self_filter_range: 0.45 # ignore self-hits on rover body/mounts (~0.22-0.41m)
+  lidar_self_filter_range: 0.55 # ignore self-hits on rover body/mounts (~0.22-0.50m)
   max_goal_dist: 30.0        # arena diagonal ~33.9 m
   step_dt: 0.10              # 10 Hz control loop (matches LiDAR update_rate)
   max_steps_per_episode: 300
-  reset_timeout_sec: 30.0
+  reset_timeout_sec: 60.0
   use_lidar_collision: false # use real Gazebo /arena/contact collisions
   lidar_collision_dist: 0.30 # only used if use_lidar_collision: true
 
@@ -17,41 +18,42 @@ action:
   v_max: 0.80                # m/s
   w_min: -1.00               # rad/s
   w_max: 1.00                # rad/s
-  max_dv: 0.12               # max |Δv| per 0.1 s step (~1.2 m/s^2)
-  max_dw: 0.25               # max |Δw| per 0.1 s step (~2.5 rad/s^2)
-  ema_alpha: 0.70            # 1.0 = no EMA smoothing, lower = smoother
+  max_dv: 0.14               # max |Δv| per 0.1 s step (~1.4 m/s^2)
+  max_dw: 0.28               # max |Δw| per 0.1 s step (~2.8 rad/s^2)
+  ema_alpha: 0.75            # 1.0 = no EMA smoothing, lower = smoother
 
 reward:
-  progress_scale: 12.0
-  heading_scale: 0.10
+  progress_scale: 15.0       # strong dense pull toward goal
+  heading_scale: 0.15        # gentle alignment incentive
   step_penalty: -0.05
-  smooth_dv_penalty: 0.25
-  smooth_dw_penalty: 0.25
-  safety_margin: 0.90        # meters from front-mounted LiDAR
-  proximity_penalty: 1.0
-  goal_bonus: 100.0
+  smooth_dv_penalty: 0.20    # discourages linear velocity jerk
+  smooth_dw_penalty: 0.20    # discourages angular wobble
+  safety_margin: 1.00        # meters clearance warning zone
+  proximity_penalty: 1.50    # stronger early repulsion before collisions
+  goal_bonus: 120.0
   collision_penalty: -100.0
 
 algo:
   hidden_dim: 256
-  actor_lr: 0.0003
+  actor_lr: 0.0002           # slightly lower than critic for stable TD3 policy updates
   critic_lr: 0.0003
   gamma: 0.99
   tau: 0.005
   batch_size: 256
-  policy_noise: 0.15
-  noise_clip: 0.35
+  policy_noise: 0.20         # canonical TD3 target smoothing
+  noise_clip: 0.50
   policy_delay: 2
-  exploration_noise: 0.15
-  exploration_noise_min: 0.05 # linearly decayed for smoother late-stage control
-  max_grad_norm: 1.0          # prevents Q-value / actor gradient spikes
-  smooth_coef: 0.25           # λ_smooth * ||a_t - a_{t-1}||^2 in actor loss
+  exploration_noise: 0.20    # explores wider around cones early
+  exploration_noise_min: 0.04 # settles into smooth, precise control late
+  max_grad_norm: 1.0         # prevents Q-value / actor gradient spikes
+  smooth_coef: 0.20          # λ_smooth * ||a_t - a_{t-1}||^2 in actor loss
   rate_violation_coef: 0.10  # soft penalty for exceeding max_delta before clipping
 
 train:
-  episodes: 500
-  start_steps: 400           # random constrained warmup steps (~40s at 10 Hz) before learning
+  episodes: 600
+  start_steps: 2000          # richer replay warmup (<1s in 2D sim)
   replay_buffer_size: 200000
-  save_every_episodes: 0     # 0 = keep only best.pt & latest.pt (set e.g. 100 for snapshots)
+  curriculum: true           # ramps 2D obstacles: easy (0-3) -> med (2-6) -> full (3-10)
+  save_every_episodes: 0     # 0 = keep only best.pt, latest.pt, config.yaml, metrics.csv
   output_dir: checkpoints/acr_td3
   seed: 42

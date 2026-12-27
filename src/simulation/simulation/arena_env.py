@@ -218,16 +218,25 @@ class ArenaEnv(Node):
                         self.collision = True
                 return
 
-    def gz_call(self, suffix, request_type, request):
+    def gz_call(self, suffix, request_type, request, retries=3):
         command = [
             'gz', 'service', '-s', f'/world/{WORLD}/{suffix}/blocking',
             '--reqtype', request_type, '--reptype', 'gz.msgs.Boolean',
-            '--timeout', '5000', '--req', request,
+            '--timeout', '10000', '--req', request,
         ]
-        result = subprocess.run(command, capture_output=True, text=True, timeout=8)
-        output = result.stdout + result.stderr
-        if result.returncode != 0 or not re.search(r'\bdata:\s*true\b', output, re.I):
-            raise RuntimeError(f'Gazebo {suffix} failed: {output.strip() or "no response"}')
+        last_output = ''
+        for attempt in range(1, retries + 1):
+            try:
+                result = subprocess.run(command, capture_output=True, text=True, timeout=15)
+                output = result.stdout + result.stderr
+                if result.returncode == 0 and re.search(r'\bdata:\s*true\b', output, re.I):
+                    return
+                last_output = output.strip() or 'no response'
+            except subprocess.TimeoutExpired:
+                last_output = 'subprocess timed out'
+            if attempt < retries:
+                time.sleep(0.5 * attempt)
+        raise RuntimeError(f'Gazebo {suffix} failed after {retries} attempts: {last_output}')
 
     def move_model(self, name, x, y, z):
         request = (f'name: "{name}" position: {{x: {x:.6f} y: {y:.6f} z: {z:.6f}}} '
@@ -313,7 +322,8 @@ class ArenaEnv(Node):
                 self.error = ''
             self.cmd_pub.publish(Twist())
             time.sleep(0.3)
-            self.gz_call('remove', 'gz.msgs.Entity', 'name: "onyx" type: MODEL')
+            # Move cones and goal BEFORE removing onyx so a transient set_pose failure
+            # never leaves the world without the rover.
             for i in range(MAX_CONES):
                 if i < len(scenario['obstacles']):
                     position = scenario['obstacles'][i]
@@ -324,6 +334,7 @@ class ArenaEnv(Node):
                 self.move_model(f'obstacle_{i + 1}', x, y, 0.0)
             goal = scenario['goal']
             self.move_model('goal_marker', goal['x'], goal['y'], 0.015)
+            self.gz_call('remove', 'gz.msgs.Entity', 'name: "onyx" type: MODEL')
             with self.data_lock:
                 self.ground_truth = None
                 self.odom = None

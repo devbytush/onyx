@@ -28,12 +28,13 @@ def _sample_random_action(constraints, prev_action: np.ndarray, rng: np.random.G
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description='Train an Onyx RL navigation agent.')
-    parser.add_argument('--algo', type=str, default='acr_td3', help='Algorithm name (default: acr_td3).')
+    parser.add_argument('--algo', type=str, default='acr_td3', help='Registered algorithm name (default: acr_td3).')
     parser.add_argument('--config', type=str, required=True, help='Path to YAML config file.')
     parser.add_argument('--sim', choices=('gazebo', '2d'), default='gazebo', help='Simulator backend.')
     parser.add_argument('--episodes', type=int, default=0, help='Override episodes from config.')
     parser.add_argument('--min-obstacles', type=int, default=3, help='Min cones (2d sim only).')
     parser.add_argument('--max-obstacles', type=int, default=10, help='Max cones (2d sim only).')
+    parser.add_argument('--output-dir', type=str, default='', help='Override output_dir from config.')
     parser.add_argument('--resume', type=str, default='', help='Optional checkpoint path to resume from.')
     return parser.parse_args(argv)
 
@@ -48,9 +49,11 @@ def main(argv=None):
     rng = np.random.default_rng(seed)
     np.random.seed(seed)
 
-    output_dir = Path(train_cfg.get('output_dir', f'checkpoints/{args.algo}'))
+    output_dir = Path(args.output_dir or train_cfg.get('output_dir', f'checkpoints/{args.algo}'))
     output_dir.mkdir(parents=True, exist_ok=True)
     log_path = output_dir / 'metrics.csv'
+    with open(output_dir / 'config.yaml', 'w', encoding='utf-8') as f:
+        yaml.safe_dump(cfg, f, sort_keys=False)
 
     use_ros = args.sim == 'gazebo'
     rclpy = None
@@ -98,6 +101,7 @@ def main(argv=None):
     episodes = args.episodes if args.episodes > 0 else int(train_cfg.get('episodes', 500))
     start_steps = int(train_cfg.get('start_steps', 400))
     save_every = int(train_cfg.get('save_every_episodes', 0))
+    use_curriculum = (not use_ros) and bool(train_cfg.get('curriculum', False))
     init_noise = float(cfg.get('algo', {}).get('exploration_noise', 0.15))
     min_noise = float(cfg.get('algo', {}).get('exploration_noise_min', 0.05))
     global_steps = 0
@@ -111,10 +115,19 @@ def main(argv=None):
             writer.writerow([
                 'episode', 'steps', 'global_steps', 'episode_reward',
                 'goal_reached', 'collision', 'mean_jerk', 'sr50',
-                'actor_loss', 'critic_loss', 'q_mean',
+                'actor_loss', 'critic_loss', 'q_mean', 'alpha',
             ])
 
             for ep in range(1, episodes + 1):
+                if use_curriculum:
+                    frac_ep = (ep - 1) / max(episodes - 1, 1)
+                    if frac_ep < 0.25:
+                        env.min_obstacles, env.max_obstacles = 0, min(3, args.max_obstacles)
+                    elif frac_ep < 0.55:
+                        env.min_obstacles, env.max_obstacles = min(2, args.max_obstacles), min(6, args.max_obstacles)
+                    else:
+                        env.min_obstacles, env.max_obstacles = args.min_obstacles, args.max_obstacles
+
                 if hasattr(agent, 'set_exploration_noise'):
                     frac = (ep - 1) / max(episodes - 1, 1)
                     agent.set_exploration_noise(init_noise + (min_noise - init_noise) * frac)
@@ -128,6 +141,7 @@ def main(argv=None):
                 actor_losses = []
                 critic_losses = []
                 q_means = []
+                alphas = []
                 done = False
                 info = {}
 
@@ -153,6 +167,8 @@ def main(argv=None):
                                 actor_losses.append(metrics['actor_loss'])
                             if 'q_mean' in metrics:
                                 q_means.append(metrics['q_mean'])
+                            if 'alpha' in metrics:
+                                alphas.append(metrics['alpha'])
 
                     jerk_values.append(float(np.linalg.norm(action - prev_action)))
                     state = next_state
@@ -176,6 +192,7 @@ def main(argv=None):
                 mean_actor = float(np.mean(actor_losses)) if actor_losses else float('nan')
                 mean_critic = float(np.mean(critic_losses)) if critic_losses else float('nan')
                 mean_q = float(np.mean(q_means)) if q_means else float('nan')
+                mean_alpha = float(np.mean(alphas)) if alphas else float('nan')
 
                 writer.writerow([
                     ep, ep_steps, global_steps, round(ep_reward, 3),
@@ -186,6 +203,7 @@ def main(argv=None):
                     round(mean_actor, 5) if np.isfinite(mean_actor) else '',
                     round(mean_critic, 5) if np.isfinite(mean_critic) else '',
                     round(mean_q, 4) if np.isfinite(mean_q) else '',
+                    round(mean_alpha, 5) if np.isfinite(mean_alpha) else '',
                 ])
                 csv_file.flush()
 

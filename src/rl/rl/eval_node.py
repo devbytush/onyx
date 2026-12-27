@@ -6,6 +6,7 @@ Example:
 
 import argparse
 import threading
+from pathlib import Path
 
 import numpy as np
 import rclpy
@@ -27,6 +28,8 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
+    if not Path(args.policy).is_file():
+        raise FileNotFoundError(f'Policy checkpoint not found: {args.policy}')
     with open(args.config, 'r', encoding='utf-8') as f:
         cfg = yaml.safe_load(f)
 
@@ -81,13 +84,15 @@ def main(argv=None):
                 f'goal={info.get("goal_reached")} col={info.get("collision")} jerk={mean_jerk:.3f}'
             )
 
-        env.get_logger().info(
-            f'Summary ({args.episodes} eps): '
-            f'success={successes}/{args.episodes} ({100.0 * successes / max(args.episodes, 1):.1f}%), '
-            f'collisions={collisions}, '
-            f'avg_reward={np.mean(total_rewards):.2f}, '
-            f'avg_jerk={np.mean(mean_jerks):.4f}'
-        )
+        if total_rewards:
+            env.get_logger().info(
+                f'Summary ({len(total_rewards)}/{args.episodes} eps): '
+                f'success={successes}/{len(total_rewards)} '
+                f'({100.0 * successes / max(len(total_rewards), 1):.1f}%), '
+                f'collisions={collisions}, '
+                f'avg_reward={np.mean(total_rewards):.2f}, '
+                f'avg_jerk={np.mean(mean_jerks):.4f}'
+            )
     except KeyboardInterrupt:
         pass
     finally:
